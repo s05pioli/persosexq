@@ -1,6 +1,6 @@
 export type Team = 'blue' | 'red';
-/** protect = the protected pick: a pick that is final and can never be banned. */
-export type StepType = 'protect' | 'ban' | 'pick';
+/** reserve = optional: only the reserving team may later pick that champion. */
+export type StepType = 'reserve' | 'ban' | 'pick';
 
 export const TEAMS: readonly Team[] = ['blue', 'red'];
 export const otherTeam = (team: Team): Team => (team === 'blue' ? 'red' : 'blue');
@@ -10,13 +10,14 @@ export interface DraftStep {
   index: number;
   team: Team;
   type: StepType;
-  /** 0-based slot within the team's bans or picks (always 0 for protect). */
+  /** 0-based slot within the team's bans or picks (always 0 for reserve). */
   slot: number;
   phase: 0 | 1 | 2;
 }
 
 export interface TeamDraft {
-  protectedPick: string | null;
+  /** Reserved champion (null when not reserved or the team skipped it). */
+  reserved: string | null;
   bans: (string | null)[];
   picks: (string | null)[];
 }
@@ -26,11 +27,14 @@ export interface DraftState {
   step: number;
   blue: TeamDraft;
   red: TeamDraft;
+  /** Champions picked in the previous draft of the series: nobody can use them now. */
+  locked: string[];
 }
 
 export interface DraftAction {
   type: StepType;
-  championId: string;
+  /** null only for a skipped reserve ("no reservar"). */
+  championId: string | null;
 }
 
 export type ValidationResult = { ok: true } | { ok: false; reason: string };
@@ -41,5 +45,7 @@ export interface LogEntry {
   /** Step index (0-based) the action filled. */
   step: number;
   kind: StepType;
-  championId: string;
+  championId: string | null;
+  /** Epoch milliseconds. */
+  at: number;
 }

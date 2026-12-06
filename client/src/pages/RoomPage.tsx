@@ -4,7 +4,10 @@ import { ActionBar } from '../components/ActionBar';
 import { ChampionGrid } from '../components/ChampionGrid';
 import { ConnectionBadge } from '../components/ConnectionBadge';
 import { FilterBar, type Filters } from '../components/FilterBar';
+import { DraftFinished } from '../components/DraftFinished';
 import { HistoryLog } from '../components/HistoryLog';
+import { LockedStrip } from '../components/LockedStrip';
+import { TeamShuffle } from '../components/TeamShuffle';
 import { ResetVoteBanner } from '../components/ResetVoteBanner';
 import { TeamPanel } from '../components/TeamPanel';
 import { DraftTimeline, TurnBanner } from '../components/TurnBanner';
@@ -97,6 +100,9 @@ function Board({ version }: { version: string }) {
         <button className="room-code" onClick={copyLink} title="Copiar enlace de invitación">
           Sala <b>{view.id}</b> <span>Copiar enlace</span>
         </button>
+        <button className="room-code" onClick={() => navigate(`/r/${view.id}/historial`)} title="Drafts anteriores de esta sala">
+          Historial <b>{view.savedDrafts}</b>
+        </button>
         <DraftTimeline />
         <div className="topbar__right">
           <span className={`seat seat--${r.seat}`}>{r.seat === 'spectator' ? 'Espectador' : r.seat === 'blue' ? 'Eres Blue' : 'Eres Red'}</span>
@@ -118,6 +124,9 @@ function Board({ version }: { version: string }) {
         <TeamPanel team="blue" />
         <section className="center">
           <TurnBanner />
+          <DraftFinished />
+          <TeamShuffle />
+          <LockedStrip />
           <FilterBar filters={filters} onChange={setFilters} />
           <ChampionGrid champions={visible} statusOf={statusOf} />
         </section>

@@ -5,12 +5,12 @@ const A: Team = 'blue'; // team that starts
 const B: Team = 'red';
 
 /**
- * Each team: 1 protected pick, 3 bans, 3 picks, 2 bans, 2 picks.
+ * Each team: optional reserve, 3 bans, 3 picks, 2 bans, 2 picks.
  * Turns alternate; picks go in 1-2-2-1 / 1-2-1 blocks and team B opens phase 2.
  */
 const RAW_ORDER: RawStep[] = [
-  // Protected picks
-  [A, 'protect', 0], [B, 'protect', 0],
+  // Optional reserves
+  [A, 'reserve', 0], [B, 'reserve', 0],
   // Phase 1 — 3 bans each
   [A, 'ban', 1], [B, 'ban', 1], [A, 'ban', 1], [B, 'ban', 1], [A, 'ban', 1], [B, 'ban', 1],
   // Phase 1 — 3 picks each (A1, B2, A2, B1)
@@ -38,7 +38,7 @@ export const PICKS_PER_TEAM = 5;
 
 export const getStep = (index: number): DraftStep | null => DRAFT_ORDER[index] ?? null;
 
-const TYPE_LABEL: Record<StepType, string> = { protect: 'Protected Pick', ban: 'Ban', pick: 'Pick' };
+const TYPE_LABEL: Record<StepType, string> = { reserve: 'Reserve', ban: 'Ban', pick: 'Pick' };
 
 export const stepLabel = (step: DraftStep): string =>
-  `${step.team === 'blue' ? 'Blue' : 'Red'} ${TYPE_LABEL[step.type]}${step.type === 'protect' ? '' : ` ${step.slot + 1}`}`;
+  `${step.team === 'blue' ? 'Blue' : 'Red'} ${TYPE_LABEL[step.type]}${step.type === 'reserve' ? '' : ` ${step.slot + 1}`}`;

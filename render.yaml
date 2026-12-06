@@ -13,3 +13,6 @@ services:
       # URL of the Vercel frontend, e.g. https://lol-draft.vercel.app (comma-separated for several)
       - key: CLIENT_ORIGIN
         sync: false
+      # MongoDB Atlas connection string: keeps rooms and the draft history permanently
+      - key: MONGODB_URI
+        sync: false

@@ -3,12 +3,18 @@ import { validate } from './rules';
 import type { DraftAction, DraftState, TeamDraft } from './types';
 
 const emptyTeam = (): TeamDraft => ({
-  protectedPick: null,
+  reserved: null,
   bans: Array(BANS_PER_TEAM).fill(null),
   picks: Array(PICKS_PER_TEAM).fill(null),
 });
 
-export const createInitialDraft = (): DraftState => ({ step: 0, blue: emptyTeam(), red: emptyTeam() });
+/** @param locked champions picked in the previous draft of the series. */
+export const createInitialDraft = (locked: string[] = []): DraftState => ({
+  step: 0,
+  blue: emptyTeam(),
+  red: emptyTeam(),
+  locked: [...locked],
+});
 
 /**
  * Applies a valid action and returns a new state. Invalid actions return the
@@ -19,8 +25,8 @@ export function applyDraftAction(state: DraftState, action: DraftAction): DraftS
   const step = getStep(state.step)!;
   const team = state[step.team];
   let next: TeamDraft;
-  if (step.type === 'protect') {
-    next = { ...team, protectedPick: action.championId };
+  if (step.type === 'reserve') {
+    next = { ...team, reserved: action.championId };
   } else {
     const key = step.type === 'ban' ? 'bans' : 'picks';
     const slots = [...team[key]];
@@ -29,3 +35,7 @@ export function applyDraftAction(state: DraftState, action: DraftAction): DraftS
   }
   return { ...state, step: state.step + 1, [step.team]: next };
 }
+
+/** All picks of a draft: they become the locks of the next draft. */
+export const picksOf = (state: DraftState): string[] =>
+  [...state.blue.picks, ...state.red.picks].filter((p): p is string => Boolean(p));

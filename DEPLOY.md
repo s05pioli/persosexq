@@ -1,13 +1,14 @@
-# Despliegue gratuito (Render + Vercel)
+# Despliegue gratuito (Render + Vercel + MongoDB Atlas)
 
-La app tiene dos piezas:
+La app tiene tres piezas:
 
 | Pieza | Dónde | Qué hace |
 |---|---|---|
 | `server/` | **Render** (plan Free) | Servidor de tiempo real (Socket.IO). Guarda las salas y valida cada acción. |
 | `client/` | **Vercel** (plan Hobby) | La web que abre cada equipo. |
+| Base de datos | **MongoDB Atlas** (M0 gratis) | Guarda las salas y el historial de drafts para siempre. |
 
-Necesitas cuentas gratuitas en **GitHub**, **Render** y **Vercel** (las tres permiten entrar con GitHub).
+Necesitas cuentas gratuitas en **GitHub**, **Render**, **Vercel** y **MongoDB Atlas**.
 
 ## 1. Subir el proyecto a GitHub
 1. Crea un repositorio vacío en GitHub, por ejemplo `lol-online-draft`.
@@ -21,9 +22,16 @@ Necesitas cuentas gratuitas en **GitHub**, **Render** y **Vercel** (las tres per
    git push -u origin main
    ```
 
+## 1b. Base de datos en MongoDB Atlas
+1. Entra en https://www.mongodb.com/cloud/atlas y crea un cluster **M0 (Free)**.
+2. **Database Access → Add New Database User**: usuario y contraseña (guárdalos).
+3. **Network Access → Add IP Address → Allow access from anywhere** (`0.0.0.0/0`): Render no tiene IP fija.
+4. **Connect → Drivers**: copia la cadena `mongodb+srv://usuario:<password>@cluster0.xxxx.mongodb.net/` y reemplaza `<password>` por la contraseña del usuario.
+5. Esa cadena va en la variable `MONGODB_URI` de Render (paso 2). Sin ella el servidor funciona, pero el historial se pierde cada vez que Render se duerme.
+
 ## 2. Servidor en Render
 1. En Render: **New → Blueprint** y elige el repositorio. Render lee `render.yaml` y crea el servicio `lol-draft-server` (Node, plan Free).
-2. Te pedirá `CLIENT_ORIGIN`: por ahora pon `*` o déjalo vacío (acepta cualquier origen); lo afinas en el paso 4.
+2. Te pedirá `CLIENT_ORIGIN` (por ahora `*`; lo afinas en el paso 4) y `MONGODB_URI` (la cadena de Atlas). Si el servicio ya existía, agrega `MONGODB_URI` en **Environment** y guarda.
 3. Espera a que termine el deploy y copia la URL, p. ej. `https://lol-draft-server.onrender.com`.
 4. Comprueba que responde: `https://lol-draft-server.onrender.com/health` → `{"ok":true,...}`.
 
@@ -44,5 +52,5 @@ En Render → servicio → **Environment**: pon `CLIENT_ORIGIN` = la URL de Verc
 
 ## Limitaciones del plan gratuito
 - **Arranque en frío:** tras ~15 min sin uso Render duerme el servidor. La primera visita lo despierta (≈30–60 s); la web muestra "Despertando servidor…" y se conecta sola.
-- **Salas en memoria:** si el servidor se duerme o se redespliega, las salas abiertas se pierden. Para un draft basta con crear la sala justo antes de usarla. Las salas sin nadie conectado se borran a las 6 h.
-- Si un jugador cambia de dispositivo o cierra el navegador, puede volver con el mismo enlace desde el mismo navegador; desde otro dispositivo, entra como espectador y pulsa **"Jugar como este equipo"** (solo funciona si ese lado está desconectado).
+- Con `MONGODB_URI` configurado, las salas, el draft en curso y el historial se conservan aunque el servidor se duerma o se redespliegue. Sin él, todo vive en memoria y se pierde.
+- Si un jugador cambia de dispositivo, puede volver con el mismo enlace desde el mismo navegador; desde otro dispositivo, entra como espectador y pulsa **"Jugar como este equipo"** (solo si ese lado está desconectado).

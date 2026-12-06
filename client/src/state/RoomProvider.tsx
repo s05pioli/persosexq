@@ -18,6 +18,10 @@ interface RoomContextValue {
   selectedId: string | null;
   select: (id: string | null) => void;
   lockIn: () => void;
+  /** Reserve step only: continue without reserving. */
+  skipReserve: () => void;
+  nextDraft: () => Promise<void>;
+  shuffleTeams: (names: string[]) => Promise<boolean>;
   randomSelect: (pool: Champion[]) => void;
   rename: (name: string) => void;
   claimSeat: (side: Team) => Promise<void>;
@@ -33,7 +37,7 @@ export function useRoom(): RoomContextValue {
   return ctx;
 }
 
-const VERB = { protect: 'protegió', ban: 'baneó', pick: 'eligió' } as const;
+const VERB = { reserve: 'reservó a', ban: 'baneó a', pick: 'eligió a' } as const;
 
 export function RoomProvider({ roomId, champions, children }: { roomId: string; champions: Champion[]; children: ReactNode }) {
   const [view, setView] = useState<RoomView | null>(null);
@@ -77,7 +81,12 @@ export function RoomProvider({ roomId, champions, children }: { roomId: string; 
     if (lastLogId.current !== null && last > lastLogId.current) {
       view.log
         .filter((e) => e.id > lastLogId.current!)
-        .forEach((e) => notify(`${view.names[e.team]} ${VERB[e.kind]} a ${nameOf(e.championId)}`, e.kind === 'protect' ? 'gold' : e.team));
+        .forEach((e) =>
+          notify(
+            e.championId ? `${view.names[e.team]} ${VERB[e.kind]} ${nameOf(e.championId)}` : `${view.names[e.team]} no reservó`,
+            e.kind === 'reserve' ? 'gold' : e.team,
+          ),
+        );
     }
     lastLogId.current = last;
   }, [view, nameOf]);
@@ -96,15 +105,38 @@ export function RoomProvider({ roomId, champions, children }: { roomId: string; 
     [myTurn],
   );
 
-  const lockIn = useCallback(async () => {
-    if (!view || !step) return notify('El draft ya terminó.', 'error');
-    if (!myTurn) return notify('No es tu turno.', 'error');
+  const send = useCallback(
+    async (championId: string | null) => {
+      if (!view || !step) return notify('El draft ya terminó.', 'error');
+      if (!myTurn) return notify('No es tu turno.', 'error');
+      const action = { type: step.type, championId };
+      const local = validate(view.draft, action, seat as Team);
+      if (!local.ok) return notify(local.reason, 'error');
+      const r = await request((ack) => socket.emit('draft:action', { action }, ack), 15000);
+      if (!r.ok) notify(r.reason, 'error');
+    },
+    [view, step, myTurn, seat],
+  );
+
+  const lockIn = useCallback(() => {
     if (!selectedId) return notify('Selecciona un campeón primero.', 'error');
-    const local = validate(view.draft, { type: step.type, championId: selectedId }, seat as Team);
-    if (!local.ok) return notify(local.reason, 'error');
-    const r = await request((ack) => socket.emit('draft:action', { action: { type: step.type, championId: selectedId } }, ack), 10000);
+    send(selectedId);
+  }, [selectedId, send]);
+
+  const skipReserve = useCallback(() => {
+    if (step?.type === 'reserve') send(null);
+  }, [step, send]);
+
+  const nextDraft = useCallback(async () => {
+    const r = await request((ack) => socket.emit('draft:next', ack), 15000);
     if (!r.ok) notify(r.reason, 'error');
-  }, [view, step, myTurn, selectedId, seat]);
+  }, []);
+
+  const shuffleTeams = useCallback(async (names: string[]) => {
+    const r = await request((ack) => socket.emit('teams:shuffle', { names }, ack), 15000);
+    if (!r.ok) notify(r.reason, 'error');
+    return r.ok;
+  }, []);
 
   const randomSelect = useCallback(
     (pool: Champion[]) => {
@@ -144,6 +176,9 @@ export function RoomProvider({ roomId, champions, children }: { roomId: string; 
     selectedId,
     select,
     lockIn,
+    skipReserve,
+    nextDraft,
+    shuffleTeams,
     randomSelect,
     rename,
     claimSeat,

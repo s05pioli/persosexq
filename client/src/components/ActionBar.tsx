@@ -4,10 +4,10 @@ import type { Champion } from '../data/ddragon';
 import { useRoom } from '../state/RoomProvider';
 import { ConfirmDialog } from './ConfirmDialog';
 
-const LABEL = { protect: 'PROTECTED PICK', ban: 'BAN', pick: 'PICK' } as const;
+const LABEL = { reserve: 'RESERVAR', ban: 'BAN', pick: 'PICK' } as const;
 
 export function ActionBar({ pool }: { pool: Champion[] }) {
-  const { step, myTurn, seat, selectedId, lockIn, randomSelect, voteReset, view } = useRoom();
+  const { step, myTurn, seat, selectedId, lockIn, skipReserve, randomSelect, voteReset, view } = useRoom();
   const [confirmReset, setConfirmReset] = useState(false);
   const isPlayer = seat === 'blue' || seat === 'red';
   const iVoted = isPlayer && view!.resetVotes[seat];
@@ -24,6 +24,11 @@ export function ActionBar({ pool }: { pool: Champion[] }) {
         >
           {step ? LABEL[step.type] : 'DRAFT COMPLETO'}
         </button>
+        {step?.type === 'reserve' && (
+          <button className="btn" disabled={!myTurn} onClick={skipReserve} title="La reserva es opcional">
+            NO RESERVAR
+          </button>
+        )}
         <button className="btn" disabled={!myTurn} onClick={() => randomSelect(pool)} title="Seleccionar un campeón aleatorio válido (R)">
           RANDOM
         </button>

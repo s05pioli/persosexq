@@ -2,7 +2,7 @@ import { getStep, stepLabel, type StepType } from '@draft/shared';
 import { iconUrl } from '../data/ddragon';
 import { useRoom } from '../state/RoomProvider';
 
-const VERB: Record<StepType, string> = { protect: 'protegió', ban: 'baneó', pick: 'eligió' };
+const VERB: Record<StepType, string> = { reserve: 'reservó', ban: 'baneó', pick: 'eligió' };
 
 export function HistoryLog() {
   const { view, nameOf } = useRoom();
@@ -21,9 +21,9 @@ export function HistoryLog() {
             return (
               <li key={e.id} className={`hl hl--${e.team} hl--${e.kind}`}>
                 <span className="hl__step">{step ? stepLabel(step) : ''}</span>
-                <img src={iconUrl(e.championId)} alt="" />
+                {e.championId ? <img src={iconUrl(e.championId)} alt="" /> : <span className="hl__noimg" />}
                 <span className="hl__text">
-                  <b>{view!.names[e.team]}</b> {VERB[e.kind]} {nameOf(e.championId)}
+                  <b>{view!.names[e.team]}</b> {e.championId ? `${VERB[e.kind]} ${nameOf(e.championId)}` : 'no reservó'}
                 </span>
               </li>
             );

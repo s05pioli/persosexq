@@ -1,7 +1,8 @@
 import { createServer, type Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
-import { getStep, type ClientToServerEvents, type Seat, type ServerToClientEvents } from '@draft/shared';
-import { cleanName, isTeam, RoomStore, toView, type Room } from './rooms';
+import { getStep, summarize, type ClientToServerEvents, type Seat, type ServerToClientEvents } from '@draft/shared';
+import { MemoryRepo, type Repo } from './repo';
+import { isTeam, RoomStore, toView, type Room } from './rooms';
 
 interface SocketData {
   roomId: string | null;
@@ -15,10 +16,14 @@ export interface DraftServerOptions {
   /** Allowed browser origins (CORS). Empty → any origin. */
   origins?: string[];
   maxIdleMs?: number;
+  /** Where rooms and finished drafts are stored. Defaults to memory. */
+  repo?: Repo;
 }
 
-export function createDraftServer({ origins = [], maxIdleMs = 6 * 60 * 60 * 1000 }: DraftServerOptions = {}) {
-  const store = new RoomStore();
+const STORAGE_ERROR = 'No se pudo guardar en la base de datos. Intenta de nuevo.';
+
+export function createDraftServer({ origins = [], maxIdleMs = 6 * 60 * 60 * 1000, repo = new MemoryRepo() }: DraftServerOptions = {}) {
+  const store = new RoomStore(repo);
 
   const http: HttpServer = createServer((req, res) => {
     if (req.url === '/health') {
@@ -38,6 +43,8 @@ export function createDraftServer({ origins = [], maxIdleMs = 6 * 60 * 60 * 1000
   });
 
   const broadcast = (room: Room) => io.to(room.id).emit('room:state', toView(room));
+  const notice = (room: Room, message: string, tone: Parameters<ServerToClientEvents['room:notice']>[0]['tone']) =>
+    io.to(room.id).emit('room:notice', { message, tone });
 
   const leaveCurrent = (socket: DraftSocket) => {
     const { roomId, seat } = socket.data;
@@ -69,18 +76,29 @@ export function createDraftServer({ origins = [], maxIdleMs = 6 * 60 * 60 * 1000
     socket.data.seat = 'spectator';
     const safeAck = <T>(ack: unknown): ((r: T) => void) => (typeof ack === 'function' ? (ack as (r: T) => void) : () => {});
 
-    socket.on('room:create', (p, ack) => {
+    socket.on('room:create', async (p, ack) => {
       const reply = safeAck(ack);
       if (!isTeam(p?.side)) return reply({ ok: false, reason: 'Elige un lado válido.' });
-      const { room, token } = store.create(p.side, p.teamName);
-      enter(socket, room, p.side);
-      reply({ ok: true, roomId: room.id, seat: p.side, token });
+      try {
+        const { room, token } = await store.create(p.side, p.teamName);
+        enter(socket, room, p.side);
+        reply({ ok: true, roomId: room.id, seat: p.side, token });
+      } catch (err) {
+        console.error(err);
+        reply({ ok: false, reason: STORAGE_ERROR });
+      }
     });
 
-    socket.on('room:join', (p, ack) => {
+    socket.on('room:join', async (p, ack) => {
       const reply = safeAck(ack);
-      const room = store.get(p?.roomId);
-      if (!room) return reply({ ok: false, reason: 'La sala no existe o expiró.' });
+      let room: Room | undefined;
+      try {
+        room = await store.load(p?.roomId);
+      } catch (err) {
+        console.error(err);
+        return reply({ ok: false, reason: STORAGE_ERROR });
+      }
+      if (!room) return reply({ ok: false, reason: 'La sala no existe.' });
       // A connection that already holds a seat here keeps it (duplicate/racing joins).
       const held = socket.data.roomId === room.id ? socket.data.seat : 'spectator';
       if (held !== 'spectator' && room.tokens[held]) {
@@ -89,9 +107,7 @@ export function createDraftServer({ origins = [], maxIdleMs = 6 * 60 * 60 * 1000
       const { seat, token } = store.join(room, p?.token);
       enter(socket, room, seat);
       reply({ ok: true, roomId: room.id, seat, token });
-      if (seat !== 'spectator') {
-        socket.to(room.id).emit('room:notice', { message: `${room.names[seat]} se conectó`, tone: seat });
-      }
+      if (seat !== 'spectator') socket.to(room.id).emit('room:notice', { message: `${room.names[seat]} se conectó`, tone: seat });
     });
 
     socket.on('seat:claim', (p, ack) => {
@@ -108,14 +124,44 @@ export function createDraftServer({ origins = [], maxIdleMs = 6 * 60 * 60 * 1000
       socket.to(room.id).emit('room:notice', { message: `${room.names[p.side]} se conectó desde otro dispositivo`, tone: p.side });
     });
 
-    socket.on('draft:action', (p, ack) => {
+    socket.on('draft:action', async (p, ack) => {
       const reply = safeAck(ack);
       const room = currentRoom(socket);
       if (!room) return reply({ ok: false, reason: 'No estás en una sala.' });
       // Clients announce applied actions from the log (they know champion display names).
-      const result = store.act(room, socket.data.seat, p?.action);
+      try {
+        const result = await store.act(room, socket.data.seat, p?.action);
+        reply(result.ok ? { ok: true } : result);
+        if (!result.ok) return;
+        broadcast(room);
+        if (result.finished) notice(room, `Draft ${room.draftNumber} terminado y guardado en el historial`, 'success');
+      } catch (err) {
+        console.error(err);
+        broadcast(room);
+        reply({ ok: false, reason: STORAGE_ERROR });
+      }
+    });
+
+    socket.on('draft:next', (ack) => {
+      const reply = safeAck(ack);
+      const room = currentRoom(socket);
+      if (!room) return reply({ ok: false, reason: 'No estás en una sala.' });
+      const result = store.next(room, socket.data.seat);
       reply(result);
-      if (result.ok) broadcast(room);
+      if (!result.ok) return;
+      broadcast(room);
+      notice(room, `Empieza el Draft ${room.draftNumber}: los picks del anterior quedan bloqueados`, 'gold');
+    });
+
+    socket.on('teams:shuffle', (p, ack) => {
+      const reply = safeAck(ack);
+      const room = currentRoom(socket);
+      if (!room) return reply({ ok: false, reason: 'No estás en una sala.' });
+      const result = store.shuffle(room, socket.data.seat, p?.names);
+      reply(result);
+      if (!result.ok) return;
+      broadcast(room);
+      notice(room, 'Equipos sorteados', 'gold');
     });
 
     socket.on('draft:hover', (p) => {
@@ -132,8 +178,7 @@ export function createDraftServer({ origins = [], maxIdleMs = 6 * 60 * 60 * 1000
       const room = currentRoom(socket);
       const seat = socket.data.seat;
       if (!room || seat === 'spectator') return;
-      room.names[seat] = cleanName(p?.name, room.names[seat]);
-      store.touch(room);
+      store.rename(room, seat, p?.name);
       broadcast(room);
     });
 
@@ -156,7 +201,34 @@ export function createDraftServer({ origins = [], maxIdleMs = 6 * 60 * 60 * 1000
             : hadProposal
               ? `${name} canceló/rechazó el reinicio`
               : null;
-      if (message) io.to(room.id).emit('room:notice', { message, tone: result.status === 'reset' ? 'info' : 'gold' });
+      if (message) notice(room, message, result.status === 'reset' ? 'info' : 'gold');
+    });
+
+    socket.on('history:list', async (p, ack) => {
+      const reply = safeAck(ack);
+      try {
+        const room = await store.load(p?.roomId);
+        if (!room) return reply({ ok: false, reason: 'La sala no existe.' });
+        const drafts = await repo.listDrafts(room.id);
+        reply({ ok: true, drafts: drafts.map(summarize) });
+      } catch (err) {
+        console.error(err);
+        reply({ ok: false, reason: 'No se pudo leer el historial.' });
+      }
+    });
+
+    socket.on('history:get', async (p, ack) => {
+      const reply = safeAck(ack);
+      try {
+        const room = await store.load(p?.roomId);
+        if (!room) return reply({ ok: false, reason: 'La sala no existe.' });
+        const draft = await repo.getDraft(room.id, Number(p?.number));
+        if (!draft) return reply({ ok: false, reason: 'Ese draft no existe.' });
+        reply({ ok: true, draft });
+      } catch (err) {
+        console.error(err);
+        reply({ ok: false, reason: 'No se pudo leer el historial.' });
+      }
     });
 
     socket.on('disconnect', () => leaveCurrent(socket));
@@ -169,6 +241,7 @@ export function createDraftServer({ origins = [], maxIdleMs = 6 * 60 * 60 * 1000
     http,
     io,
     store,
+    repo,
     close: () =>
       new Promise<void>((resolve) => {
         clearInterval(purgeTimer);

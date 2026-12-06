@@ -34,14 +34,15 @@ export function TeamPanel({ team }: { team: Team }) {
   const seatInfo = view!.seats[team];
   // My own selection is local; the rival's comes from the server as "hover".
   const preview = isTurn ? (isMe ? selectedId : view!.hover[team]) : null;
-  const active = (type: 'protect' | 'ban' | 'pick', slot = 0) => isTurn && step!.type === type && step!.slot === slot;
+  const active = (type: 'reserve' | 'ban' | 'pick', slot = 0) => isTurn && step!.type === type && step!.slot === slot;
 
+  const roster = view!.roster?.[team];
   const presence = !seatInfo.taken ? 'Esperando jugador…' : seatInfo.online ? 'Conectado' : 'Desconectado';
 
-  const pickCard = (id: string | null, isActive: boolean, label: string, extra = '') => {
+  const pickCard = (id: string | null, isActive: boolean, label: string) => {
     const shown = id ?? (isActive ? preview : null);
     return (
-      <li className={`pick ${extra} ${isActive ? 'is-active' : ''} ${id ? 'is-locked' : ''}`}>
+      <li className={`pick ${id && id === draft.reserved ? 'pick--reserved' : ''} ${isActive ? 'is-active' : ''} ${id ? 'is-locked' : ''}`}>
         {shown && (
           <div
             key={shown + (id ? '-locked' : '')}
@@ -53,7 +54,6 @@ export function TeamPanel({ team }: { team: Team }) {
           <span className="pick__slot">{isActive ? (isMe ? 'TU TURNO…' : 'ELIGIENDO…') : label}</span>
           <span className="pick__name">{shown ? nameOf(shown) : ''}</span>
         </div>
-        {extra === 'pick--protected' && <ShieldIcon className="pick__shield" />}
       </li>
     );
   };
@@ -67,7 +67,7 @@ export function TeamPanel({ team }: { team: Team }) {
         </span>
         <TeamName team={team} editable={isMe} />
         <div className={`team__turn ${isTurn ? 'is-on' : ''}`}>
-          {isTurn ? (step!.type === 'ban' ? 'BANEANDO' : 'ELIGIENDO') : 'ESPERANDO'}
+          {isTurn ? { reserve: 'RESERVANDO', ban: 'BANEANDO', pick: 'ELIGIENDO' }[step!.type] : 'ESPERANDO'}
         </div>
         <span className={`presence presence--${!seatInfo.taken ? 'empty' : seatInfo.online ? 'on' : 'off'}`}>{presence}</span>
         {seat === 'spectator' && !seatInfo.online && (
@@ -76,6 +76,14 @@ export function TeamPanel({ team }: { team: Team }) {
           </button>
         )}
       </header>
+
+      {roster && (
+        <ul className="roster" aria-label="Jugadores">
+          {roster.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      )}
 
       <div className="team__bans">
         {Array.from({ length: BANS_PER_TEAM }, (_, i) => {
@@ -92,12 +100,37 @@ export function TeamPanel({ team }: { team: Team }) {
         })}
       </div>
 
+      <ReserveSlot team={team} preview={active('reserve') ? preview : null} />
+
       <ol className="team__picks">
-        {pickCard(draft.protectedPick, active('protect'), 'PICK PROTEGIDO', 'pick--protected')}
         {Array.from({ length: PICKS_PER_TEAM }, (_, i) => (
           <Fragment key={i}>{pickCard(draft.picks[i], active('pick', i), `PICK ${i + 1}`)}</Fragment>
         ))}
       </ol>
     </section>
+  );
+}
+
+/** The team's optional reserved champion and its state. */
+function ReserveSlot({ team, preview }: { team: Team; preview: string | null }) {
+  const { view, nameOf } = useRoom();
+  const draft = view!.draft[team];
+  const id = draft.reserved;
+  const decided = view!.draft.step > (team === 'blue' ? 0 : 1);
+  const picked = id !== null && draft.picks.includes(id);
+  const shown = id ?? preview;
+  const status = !decided ? (preview ? 'Eligiendo reserva…' : 'Reserva pendiente') : !id ? 'Sin reserva' : picked ? 'Elegido por su equipo' : 'Solo este equipo puede elegirlo';
+  return (
+    <div
+      className={`reserve ${id ? 'has-champ' : ''} ${!decided && preview ? 'is-active' : ''}`}
+      title="Campeón reservado: el rival no puede elegirlo ni banearlo"
+    >
+      <ShieldIcon />
+      {shown && <img key={shown} className={`reserve__img ${id ? 'lock-in' : 'is-preview'}`} src={iconUrl(shown)} alt="" />}
+      <span className="reserve__text">
+        <b>{shown ? nameOf(shown) : 'RESERVA'}</b>
+        <small>{status}</small>
+      </span>
+    </div>
   );
 }

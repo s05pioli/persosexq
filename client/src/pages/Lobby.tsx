@@ -82,8 +82,9 @@ export function Lobby() {
       <section className="rules">
         <h3>Orden del draft</h3>
         <p>
-          Cada equipo: <b>1 pick protegido</b> → <b>3 bans</b> → <b>3 picks</b> → <b>2 bans</b> → <b>2 picks</b>, con turnos alternados.
-          El pick protegido no puede ser baneado ni reemplazado.
+          Cada equipo: <b>1 reserva (opcional)</b> → <b>3 bans</b> → <b>3 picks</b> → <b>2 bans</b> → <b>2 picks</b>, con turnos alternados.
+          El campeón reservado solo puede elegirlo su equipo. Cada sala es una serie: los picks de un draft quedan bloqueados en el siguiente
+          y todos los drafts terminados se guardan en el historial.
         </p>
       </section>
     </div>

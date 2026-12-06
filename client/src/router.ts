@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-/** Minimal router: "/" → lobby, "/r/ABC123" → room. */
+/** Minimal router: "/" → lobby, "/r/ABC123" → room, "/r/ABC123/historial" → history. */
 export function usePath(): string {
   const [path, setPath] = useState(window.location.pathname);
   useEffect(() => {
@@ -17,5 +17,12 @@ export function navigate(path: string) {
   window.dispatchEvent(new PopStateEvent('popstate'));
 }
 
-export const roomIdFromPath = (path: string): string | null => path.match(/^\/r\/([A-Za-z0-9]{6})\/?$/)?.[1].toUpperCase() ?? null;
+export type Route = { page: 'lobby' } | { page: 'room' | 'history'; roomId: string };
+
+export function parseRoute(path: string): Route {
+  const m = path.match(/^\/r\/([A-Za-z0-9]{6})(\/historial)?\/?$/);
+  if (!m) return { page: 'lobby' };
+  return { page: m[2] ? 'history' : 'room', roomId: m[1].toUpperCase() };
+}
+
 export const roomUrl = (roomId: string) => `${window.location.origin}/r/${roomId}`;
